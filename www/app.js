@@ -343,9 +343,16 @@ ${already.length ? already.join("\n") : "(none yet)"}`;
       output_config: { effort: "low", format: { type: "json_schema", schema: GEN_SCHEMA } }
     };
     // Opus/Sonnet: if a request is ever declined, the API retries it on a fallback model automatically.
-    const res = state.model.startsWith("claude-haiku")
-      ? await client.messages.create(req)
-      : await client.beta.messages.create({ ...req, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" });
+    let res;
+    if (state.model.startsWith("claude-haiku")) res = await client.messages.create(req);
+    else {
+      try {
+        res = await client.beta.messages.create({ ...req, betas: ["server-side-fallback-2026-07-01"], fallbacks: "default" });
+      } catch (err) {
+        if (err && err.status === 400) res = await client.messages.create(req); // fallback option not accepted: send a plain request
+        else throw err;
+      }
+    }
 
     if (res.stop_reason === "refusal") throw new Error("Claude declined this request. Try again later.");
     if (res.stop_reason === "max_tokens") throw new Error("The response was cut off. Try generating fewer questions.");

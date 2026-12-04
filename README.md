@@ -95,6 +95,9 @@ After you edit anything in `www/`, run `npx cap sync` and build again.
 
 ### Option 2/3: Use it as a website or PWA
 
+**Hosting on GitHub Pages (free):** on GitHub, open the repository's **Settings → Pages**. Under **Build and deployment**, set **Source** to *Deploy from a branch*, choose this branch and the **/ (root)** folder, then press **Save**. After a minute or two the app is live at `https://nerdcoder10.github.io/ST/`. Every push to that branch updates it.
+
+
 Put the `www/` folder on any HTTPS host, for example GitHub Pages, Netlify or Cloudflare Pages. To try it on your computer:
 
 ```bash
@@ -124,5 +127,13 @@ package.json          Capacitor packages and scripts
 ```
 
 To change the app's id or name before publishing, edit `capacitor.config.json` (for example, change `appId` to `com.yourname.dailyquiz`).
+
+## Tests
+
+```bash
+npm test
+```
+
+This checks the content, simulates 30 days of quizzes against the mastery rule, and tests offline mode, installability, reminders, and Claude generation with a mocked API.
 
 To add or change built-in content, edit the lists in `www/japanese.js`.

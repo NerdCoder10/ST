@@ -8,7 +8,8 @@
     "android": "npx cap add android && npx cap sync android && npx cap open android",
     "ios": "npx cap add ios && npx cap sync ios && npx cap open ios",
     "sync": "npx cap sync",
-    "build:sdk": "esbuild scripts/sdk-entry.js --bundle --minify --format=iife --platform=browser --outfile=www/vendor/anthropic-sdk.js"
+    "build:sdk": "esbuild scripts/sdk-entry.js --bundle --minify --format=iife --platform=browser --outfile=www/vendor/anthropic-sdk.js",
+    "test": "(python3 -m http.server 8080 >/dev/null 2>&1 & echo $! > /tmp/dq-server.pid; sleep 1; node tests/full.test.js; s=$?; kill $(cat /tmp/dq-server.pid); exit $s)"
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.17.0",
