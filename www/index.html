@@ -28,7 +28,7 @@
     <!-- TODAY -->
     <section id="view-quiz" class="view active">
       <div id="banner" class="banner hidden"></div>
-      <div id="quiz-card" class="card"></div>
+      <div id="today-card" class="card"></div>
     </section>
 
     <!-- PROGRESS -->
@@ -40,9 +40,26 @@
         <p class="legend"><span class="sw m"></span>mastered <span class="sw l"></span>learning</p>
       </div>
       <div class="card">
+        <h2>Accuracy by topic</h2>
+        <ul id="accuracy" class="mini-list acc"></ul>
+      </div>
+      <div class="card">
+        <h2>😣 You're struggling with</h2>
+        <p class="muted">Missed questions, worst first. These come back more often until you've mastered them.</p>
+        <ul id="struggle" class="mini-list"></ul>
+      </div>
+      <div class="card">
+        <h2>😊 You know these (<span id="known-count">0</span>)</h2>
+        <ul id="known" class="mini-list scroll"></ul>
+      </div>
+      <div class="card">
         <h2>Recent days</h2>
         <ul id="history" class="history"></ul>
-        <button id="reset-progress" class="danger">Reset progress</button>
+        <p id="db-count" class="muted"></p>
+        <div class="row">
+          <button id="export-csv">Export results (CSV)</button>
+          <button id="reset-progress" class="danger">Reset progress</button>
+        </div>
       </div>
     </section>
 
@@ -51,7 +68,7 @@
       <div class="card">
         <h2>Daily quiz</h2>
         <label>Questions per day
-          <input type="number" id="per-day" min="3" max="40" value="10">
+          <input type="number" id="per-day" min="5" max="50" value="25">
         </label>
         <label>Fun facts per day (max 3)
           <select id="facts-per-day">
@@ -121,8 +138,21 @@
         </p>
         <button id="install-btn" class="primary hidden">Install app</button>
       </div>
+      <p id="app-version" class="muted center"></p>
     </section>
   </main>
+
+  <!-- QUIZ POP-UP -->
+  <div id="quiz-modal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="quiz-count">
+    <div class="modal-card">
+      <div class="modal-head">
+        <b id="quiz-count">Question 1</b>
+        <button id="quiz-close" class="icon" aria-label="Close (your place is saved)">✕</button>
+      </div>
+      <div class="progress"><div id="quiz-bar"></div></div>
+      <div id="quiz-body"></div>
+    </div>
+  </div>
 
   <script src="vendor/anthropic-sdk.js"></script>
   <script src="japanese.js"></script>

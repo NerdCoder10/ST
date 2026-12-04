@@ -2,6 +2,30 @@
 
 A daily multiple-choice quiz for first-year Japanese. It works as a website, installs on your phone as an app, and keeps sending reminders until you've done the day's quiz.
 
+**Live:** https://nerdcoder10.github.io/ST/
+
+## The daily quiz
+
+- **Pops up on its own** when you open the app, until today's quiz is done. You can close it and your place is saved.
+- **25 questions a day**, about 60% vocabulary, so the whole word list gets taught. The rest are hiragana, numbers, particles, Claude questions and at most 2–3 fun facts.
+- **New words are taught first.** Before a word is tested for the first time, a "New word" card shows it with its meaning.
+- **Missed questions are asked again** a few questions later in the same quiz. Those retries are practice and don't count toward progress.
+
+## Your results database
+
+Every answer (question, your pick, right or wrong, time taken) is saved in a database on your device (IndexedDB). The **Progress** tab uses it to show:
+
+- **Accuracy by topic**
+- **You're struggling with:** questions you miss, worst first, and which wrong answer you usually pick. These are prioritized in later quizzes and sent to Claude so it writes extra practice on them.
+- **You know these:** questions you've mastered or never missed.
+- **Export results (CSV)** to open in a spreadsheet.
+
+The data stays on your device. It isn't synced between phones, and clearing the browser's or app's data erases it.
+
+## Automatic updates
+
+Run `npm run deploy` to publish. It stamps a new `www/version.json` and pushes to GitHub Pages. Installed apps check that file when they're opened and reload to the new version, but never in the middle of a quiz. The native app (below) loads the live website, so it updates the same way without rebuilding.
+
 | Question | After answering | Progress |
 |---|---|---|
 | ![Quiz](docs/screenshot-quiz.png) | ![Answer](docs/screenshot-answer.png) | ![Progress](docs/screenshot-progress.png) |
@@ -77,6 +101,8 @@ Before you build, open `android/app/src/main/AndroidManifest.xml` and add these 
 <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
 ```
 
+The app loads the live site (`server.url` in `capacitor.config.json`), so it always runs the latest deployed version and needs an internet connection to start. To bundle the files inside the app instead, remove the `server` block.
+
 Plug in your phone (with USB debugging on) and press ▶ Run in Android Studio. Or use *Build → Build APK* and copy the APK to your phone.
 
 **iPhone:**
@@ -95,10 +121,10 @@ After you edit anything in `www/`, run `npx cap sync` and build again.
 
 ### Option 2/3: Use it as a website or PWA
 
-**Live site:** https://nerdcoder10.github.io/ST/ is served by GitHub Pages from the `gh-pages` branch. To publish changes, push them to that branch:
+**Live site:** https://nerdcoder10.github.io/ST/ is served by GitHub Pages from the `gh-pages` branch. To publish changes:
 
 ```bash
-git push origin HEAD:gh-pages
+npm run deploy
 ```
 
 
@@ -121,7 +147,8 @@ Reminders that reliably arrive while a PWA is closed (mainly on iPhone) need a p
 www/                  the website (also what goes inside the native app)
   index.html          page layout
   styles.css          styles (light and dark)
-  app.js              daily picker, mastery tracking, Claude generation, reminders
+  app.js              daily picker, quiz pop-up, mastery tracking, results database, Claude generation, reminders, auto-update
+  version.json        written by npm run deploy; installed apps update when it changes
   japanese.js         hiragana, numbers, vocabulary, particles and fun facts
   vendor/anthropic-sdk.js   Claude SDK bundled for the browser (rebuild: npm run build:sdk)
   sw.js               service worker: offline use, background reminder, push, notification taps
@@ -138,6 +165,6 @@ To change the app's id or name before publishing, edit `capacitor.config.json` (
 npm test
 ```
 
-To test the live site instead: `BASE=https://nerdcoder10.github.io/ST/www/ node tests/full.test.js`. This checks the content, simulates 30 days of quizzes against the mastery rule, and tests offline mode, installability, reminders, and Claude generation with a mocked API.
+To test the live site instead: `BASE=https://nerdcoder10.github.io/ST/www/ node tests/full.test.js`. This checks the content, simulates 30 days of quizzes against the mastery rule, and tests the pop-up, learn cards, retries, the results database, auto-update, offline mode, installability, reminders, and Claude generation with a mocked API.
 
 To add or change built-in content, edit the lists in `www/japanese.js`.

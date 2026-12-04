@@ -6,5 +6,9 @@
     "LocalNotifications": {
       "iconColor": "#4f46e5"
     }
+  },
+  "server": {
+    "url": "https://nerdcoder10.github.io/ST/www/",
+    "cleartext": false
   }
 }

@@ -1,9 +1,9 @@
 // Service worker: offline caching + background daily reminder (where the browser allows it).
-const CACHE = "daily-quiz-v2";
-const ASSETS = ["./", "index.html", "styles.css", "app.js", "japanese.js", "vendor/anthropic-sdk.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
+const CACHE = "daily-quiz-v3";
+const ASSETS = ["./", "index.html", "styles.css", "app.js", "japanese.js", "vendor/anthropic-sdk.js", "version.json", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", (e) => {
-  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
+  e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (e) => {
@@ -17,7 +17,8 @@ self.addEventListener("activate", (e) => {
 self.addEventListener("fetch", (e) => {
   if (e.request.method !== "GET" || new URL(e.request.url).origin !== self.location.origin) return;
   e.respondWith(
-    fetch(e.request)
+    // Always revalidate with the server so a new deploy shows up on the next open.
+    fetch(e.request, { cache: "no-cache" })
       .then((res) => {
         const copy = res.clone();
         caches.open(CACHE).then((c) => c.put(e.request, copy));
@@ -30,9 +31,17 @@ self.addEventListener("fetch", (e) => {
 // ---- tiny IndexedDB key/value store shared with the page (localStorage isn't available here) ----
 function idb() {
   return new Promise((resolve, reject) => {
-    const req = indexedDB.open("daily-quiz", 1);
-    req.onupgradeneeded = () => req.result.createObjectStore("kv");
-    req.onsuccess = () => resolve(req.result);
+    const req = indexedDB.open("daily-quiz", 2);
+    req.onupgradeneeded = () => {
+      const db = req.result;
+      if (!db.objectStoreNames.contains("kv")) db.createObjectStore("kv");
+      if (!db.objectStoreNames.contains("attempts")) {
+        const s = db.createObjectStore("attempts", { keyPath: "n", autoIncrement: true });
+        s.createIndex("item", "item");
+        s.createIndex("day", "day");
+      }
+    };
+    req.onsuccess = () => { req.result.onversionchange = () => req.result.close(); resolve(req.result); };
     req.onerror = () => reject(req.error);
   });
 }

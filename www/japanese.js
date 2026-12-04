@@ -304,8 +304,8 @@
 
   VOCAB.forEach(([jp, en, group], i) => {
     const same = VOCAB.filter((v) => v[2] === group && v[0] !== jp);
-    add({ id: `voc:${jp}:en`, cat: "vocab", order: i, prompt: "What does this mean?", big: jp, a: en, w: same.map((v) => v[1]) });
-    add({ id: `voc:${jp}:jp`, cat: "vocab", order: i, prompt: `How do you say “${en}” in Japanese?`, a: jp, w: same.map((v) => v[0]) });
+    add({ id: `voc:${jp}:en`, cat: "vocab", order: i, learn: { jp, en }, prompt: "What does this mean?", big: jp, a: en, w: same.map((v) => v[1]) });
+    add({ id: `voc:${jp}:jp`, cat: "vocab", order: i, learn: { jp, en }, prompt: `How do you say “${en}” in Japanese?`, a: jp, w: same.map((v) => v[0]) });
   });
 
   // ---------------------------------------------------------------- PARTICLES

@@ -1,7 +1,9 @@
 /* Daily Japanese Quiz — website, installable PWA, and native app (via Capacitor).
- * - Builds a daily quiz from built-in content (japanese.js) plus questions Claude writes.
+ * - A 25-question pop-up quiz each day, weighted toward vocabulary so every word gets taught.
+ * - New words get a "learn" card first; missed questions are asked again later in the same quiz.
  * - A question is "mastered" after 3 correct answers on non-consecutive days; until then it keeps coming back.
- * - Fun facts are capped at 2–3 per day.
+ * - Every answer is saved in an on-device database (IndexedDB) to show what you struggle with and what you know.
+ * - The app checks for a new version when opened and updates itself.
  */
 (() => {
   "use strict";
@@ -11,32 +13,66 @@
   const isNative = !!(Cap && Cap.isNativePlatform && Cap.isNativePlatform());
   const LocalNotifications = isNative ? Cap.Plugins.LocalNotifications : null;
 
-  // ---------- storage ----------
+  // ---------- settings & quick state (localStorage) ----------
   const K = { state: "jq-state", prog: "jq-progress", ai: "jq-ai-items", key: "jq-claude-key" };
+  const SCHEMA = 2;
   const defaults = {
-    remindTime: "09:00", perDay: 10, factsPerDay: 2,
+    schema: SCHEMA, remindTime: "09:00", perDay: 25, factsPerDay: 2,
     nag: true, nagInterval: 30, nagCount: 6, enabled: false,
     model: "claude-opus-5-5", autoGenerate: true, lastGenAttempt: 0, genStatus: "",
-    lastCompleted: null, streak: 0, history: {}, daily: null
+    lastCompleted: null, streak: 0, history: {}, daily: null, appVersion: null
   };
   const load = (k, fb) => { try { return JSON.parse(localStorage.getItem(k)) ?? fb; } catch { return fb; } };
-  let state = { ...defaults, ...load(K.state, {}) };
+  const saved = load(K.state, {});
+  let state = { ...defaults, ...saved };
   let prog = load(K.prog, {});      // id -> { count, last, seen, wrong, right, tries }
   let aiItems = load(K.ai, []);     // questions Claude generated
+  if (Object.keys(saved).length && (saved.schema || 1) < SCHEMA) { // upgrade from the 10-question version
+    state.perDay = 25; state.schema = SCHEMA;
+    if (state.daily && state.daily.idx === 0 && !state.daily.answered) state.daily = null;
+  }
 
   function save() {
     localStorage.setItem(K.state, JSON.stringify(state));
     localStorage.setItem(K.prog, JSON.stringify(prog));
     localStorage.setItem(K.ai, JSON.stringify(aiItems));
-    mirrorToIDB();
+    DB.put("kv", { remindTime: state.remindTime, lastCompleted: state.lastCompleted }, "state"); // read by the service worker
   }
-  function mirrorToIDB() { // the service worker can't read localStorage
-    if (!("indexedDB" in window)) return;
-    const req = indexedDB.open("daily-quiz", 1);
-    req.onupgradeneeded = () => req.result.createObjectStore("kv");
-    req.onsuccess = () => req.result.transaction("kv", "readwrite").objectStore("kv")
-      .put({ remindTime: state.remindTime, lastCompleted: state.lastCompleted }, "state");
-  }
+
+  // ---------- results database (IndexedDB, on this device) ----------
+  const DB = (() => {
+    let opening = null;
+    function open() {
+      if (!("indexedDB" in window)) return Promise.reject(new Error("no IndexedDB"));
+      return opening ||= new Promise((resolve, reject) => {
+        const r = indexedDB.open("daily-quiz", 2);
+        r.onupgradeneeded = () => {
+          const db = r.result;
+          if (!db.objectStoreNames.contains("kv")) db.createObjectStore("kv");
+          if (!db.objectStoreNames.contains("attempts")) {
+            const s = db.createObjectStore("attempts", { keyPath: "n", autoIncrement: true });
+            s.createIndex("item", "item");
+            s.createIndex("day", "day");
+          }
+        };
+        r.onsuccess = () => { r.result.onversionchange = () => r.result.close(); resolve(r.result); };
+        r.onerror = () => reject(r.error);
+      });
+    }
+    const tx = (store, mode, fn) => open().then((db) => new Promise((resolve, reject) => {
+      const t = db.transaction(store, mode);
+      const req = fn(t.objectStore(store));
+      t.oncomplete = () => resolve(req && req.result);
+      t.onerror = () => reject(t.error);
+    }));
+    return {
+      put: (store, val, key) => tx(store, "readwrite", (s) => s.put(val, key)).catch(() => {}),
+      add: (store, val) => tx(store, "readwrite", (s) => s.add(val)).catch((e) => console.warn("db", e)),
+      all: (store) => tx(store, "readonly", (s) => s.getAll()).catch(() => []),
+      clear: (store) => tx(store, "readwrite", (s) => s.clear()).catch(() => {})
+    };
+  })();
+  if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {}); // ask the browser not to evict it
 
   // ---------- dates & seeded randomness ----------
   const pad = (n) => String(n).padStart(2, "0");
@@ -75,16 +111,20 @@
       if (p.count < MASTER_AT && canCountOn(id, day)) { p.count++; p.last = day; }
     } else p.wrong = day;
   }
+  const errRate = (id) => { const p = prog[id]; return p && p.tries ? (p.tries - p.right) / p.tries : 0; };
 
   // ---------- choose today's questions ----------
+  // Weighted toward vocabulary so the whole word list gets taught.
+  const NEW_ORDER = ["vocab", "hiragana", "vocab", "numbers", "vocab", "particles", "vocab", "ai", "vocab"];
+
   function buildDaily(day) {
     const N = Math.max(1, state.perDay);
     const maxFacts = Math.min(3, Math.max(0, state.factsPerDay));
     const rnd = seeded("pick" + day);
     const all = [...itemMap.values()];
     const chosen = [];
-    let facts = 0;
     const bases = new Set();
+    let facts = 0;
     // "kana:あ:read" and "kana:あ:write" share a base; asking both on one day would give the answer away.
     const baseOf = (id) => (/^(kana|num|voc):/.test(id) ? id.replace(/:[^:]+$/, "") : id);
     const take = (it) => {
@@ -94,43 +134,54 @@
     };
 
     // 1) Reviews: seen, not mastered, and a correct answer today would count.
-    //    Missed-recently first, then fewest correct days, then least recently seen.
+    //    Missed most recently first, then the ones you get wrong most often, then fewest correct days.
     const reviews = all.filter((it) => prog[it.id] && !isMastered(it.id) && canCountOn(it.id, day))
       .sort((a, b) => {
         const pa = prog[a.id], pb = prog[b.id];
-        return (pb.wrong || "").localeCompare(pa.wrong || "") || pa.count - pb.count || (pa.seen || "").localeCompare(pb.seen || "");
+        return (pb.wrong || "").localeCompare(pa.wrong || "") || errRate(b.id) - errRate(a.id) ||
+          pa.count - pb.count || (pa.seen || "").localeCompare(pb.seen || "");
       });
-    // 2) New items, one queue per category. Hiragana/numbers in teaching order; others shuffled.
+    // 2) New items, one queue per category. Hiragana/numbers/vocab in teaching order; others shuffled.
     const queues = {};
-    for (const it of all) {
-      if (prog[it.id]) continue;
-      (queues[it.cat] ||= []).push(it);
-    }
+    for (const it of all) { if (!prog[it.id]) (queues[it.cat] ||= []).push(it); }
     for (const [cat, q] of Object.entries(queues)) {
-      queues[cat] = cat === "hiragana" || cat === "numbers" ? q.sort((a, b) => a.order - b.order) : shuffle(q, rnd);
+      queues[cat] = ["hiragana", "numbers", "vocab"].includes(cat)
+        ? q.sort((a, b) => a.order - b.order || (a.id < b.id ? -1 : 1)) : shuffle(q, rnd);
     }
 
     const newSlots = Math.min(Math.max(3, Math.ceil(N * 0.4)), N); // keep learning new things every day
     for (const it of reviews) { if (chosen.length >= N - newSlots) break; take(it); }
-
-    // Fun facts: only a few a day, counting any fact already picked as a review.
     for (const it of queues.facts || []) { if (facts >= maxFacts || chosen.length >= N) break; take(it); }
 
-    const order = ["hiragana", "numbers", "vocab", "particles", "ai"];
     let progress = true;
     while (chosen.length < N && progress) {
       progress = false;
-      for (const cat of order) {
+      for (const cat of NEW_ORDER) {
         if (chosen.length >= N) break;
         const q = queues[cat];
-        // Items skipped because their twin was picked stay queued for another day.
-        const k = q ? q.findIndex((it) => take(it)) : -1;
+        const k = q ? q.findIndex((it) => take(it)) : -1; // skipped twins stay queued for another day
         if (k >= 0) { q.splice(k, 1); progress = true; }
       }
     }
-    // Not enough new items left? Use more reviews.
     for (const it of reviews) { if (chosen.length >= N) break; take(it); }
     return shuffle(chosen, rnd);
+  }
+
+  // Steps shown in the pop-up: "learn" cards for new words, the questions, and retries of missed ones.
+  function buildSteps(ids) {
+    const steps = ids.map((id) => ({ t: "q", id }));
+    for (const id of ids) {
+      const it = itemMap.get(id);
+      if (prog[id] || !isTeachable(it)) continue;
+      const pos = steps.findIndex((s) => s.t === "q" && s.id === id);
+      steps.splice(Math.max(0, pos - 2), 0, { t: "learn", id });
+    }
+    return steps;
+  }
+  const isTeachable = (it) => it && (it.learn || (it.cat === "ai" && it.kind === "vocab"));
+  function learnCard(it) {
+    if (it.learn) return { jp: it.learn.jp, en: it.learn.en };
+    return it.big ? { jp: it.big, en: it.a } : { jp: it.a, en: it.prompt };
   }
 
   function optionsFor(it, day) {
@@ -144,18 +195,23 @@
   function ensureDaily() {
     const today = dayKey();
     if (!state.daily || state.daily.date !== today) {
-      state.daily = { date: today, ids: buildDaily(today), idx: 0, score: 0, answered: false };
+      const ids = buildDaily(today);
+      state.daily = { date: today, ids, steps: buildSteps(ids), idx: 0, score: 0, answered: false, missed: [] };
       save();
     }
-    // Drop anything that no longer exists (e.g. cleared Claude questions).
-    state.daily.ids = state.daily.ids.filter((id) => itemMap.has(id));
-    return state.daily;
+    const d = state.daily;
+    if (!d.steps) d.steps = d.ids.map((id) => ({ t: "q", id }));
+    d.missed ||= [];
+    d.steps = d.steps.filter((s) => itemMap.has(s.id)); // drop deleted Claude questions
+    d.ids = d.ids.filter((id) => itemMap.has(id));
+    return d;
   }
 
   // ---------- UI helpers ----------
   const $ = (s) => document.querySelector(s);
   const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
   const catName = (k) => (window.JP.CATEGORIES.find((c) => c.key === k) || { name: k }).name;
+  const describe = (it) => (it.big ? `${it.prompt} ${it.big}` : it.prompt);
 
   function showView(name) {
     document.querySelectorAll(".tab").forEach((t) => t.classList.toggle("active", t.dataset.view === name));
@@ -170,78 +226,152 @@
     $("#streak").textContent = `🔥 ${state.streak}`;
   }
 
-  // ---------- UI: quiz ----------
-  function renderQuiz() {
-    const card = $("#quiz-card");
+  // ---------- Today tab (summary + button that opens the pop-up) ----------
+  function renderToday() {
     const today = dayKey();
-    renderStreak();
-    renderBanner();
     const d = ensureDaily();
-    // Answered but closed the app before tapping Next: move on instead of asking again.
-    if (d.answered && state.lastCompleted !== today) {
-      d.idx++; d.answered = false;
-      if (d.idx >= d.ids.length) completeToday(d.score, d.ids.length);
-      save();
-    }
-
+    renderStreak();
+    const due = isDueNow();
+    $("#banner").classList.toggle("hidden", !due);
+    $("#banner").textContent = "⏰ Today's quiz is due. Finish it to stop the reminders.";
+    const card = $("#today-card");
     if (state.lastCompleted === today) {
       const h = state.history[today] || { score: 0, total: d.ids.length };
+      const missed = d.missed.map((id) => itemMap.get(id)).filter(Boolean);
       card.innerHTML = `<div class="done">
         <p class="big-emoji">✅</p>
         <h2>おつかれさま！ Done for today</h2>
         <p>You scored <b>${h.score} / ${h.total}</b>. Streak: <b>${state.streak}</b> day${state.streak === 1 ? "" : "s"}.</p>
-        <p class="muted">Questions you missed, and ones not yet right on 3 separate days, will come back.</p>
+        ${missed.length ? `<h3>To review</h3><ul class="mini-list">${missed.map((it) => `<li><span class="jp">${esc(describe(it))}</span><b class="jp">${esc(it.a)}</b></li>`).join("")}</ul>` : ""}
+        <p class="muted">Missed questions, and ones not yet right on 3 separate days, will come back.</p>
       </div>`;
       return;
     }
-    if (!d.ids.length) { card.innerHTML = "<p>Nothing to study today. Everything is mastered! 🎉</p>"; return; }
-
-    const it = itemMap.get(d.ids[d.idx]);
-    const opts = optionsFor(it, today);
-    const p = prog[it.id];
-    const status = !p ? "New" : `Correct on ${p.count}/${MASTER_AT} days`;
+    const total = d.steps.filter((s) => s.t !== "learn" && s.t !== "retry").length;
+    const doneQ = d.steps.slice(0, d.idx).filter((s) => s.t === "q").length;
+    const newWords = d.steps.filter((s) => s.t === "learn").length;
     card.innerHTML = `
-      <div class="progress"><div style="width:${(d.idx / d.ids.length) * 100}%"></div></div>
-      <div class="meta"><span class="chip chip-${it.cat}">${esc(it.label || catName(it.cat))}</span><span class="muted">${d.idx + 1} / ${d.ids.length} · ${status}</span></div>
+      <h2>Today's quiz</h2>
+      <p>${total} questions${newWords ? ` · ${newWords} new word${newWords === 1 ? "" : "s"} to learn` : ""} · about ${Math.max(3, Math.round(total * 0.25))} min</p>
+      ${doneQ ? `<div class="progress"><div style="width:${(doneQ / total) * 100}%"></div></div><p class="muted">${doneQ} of ${total} done</p>` : ""}
+      <button class="primary wide" id="start-btn">${doneQ ? "Continue" : "Start"} today's quiz</button>`;
+    $("#start-btn").addEventListener("click", openQuiz);
+  }
+
+  // ---------- the quiz pop-up ----------
+  const modal = $("#quiz-modal");
+  let shownAt = 0;
+  function openQuiz() {
+    if (state.lastCompleted === dayKey()) return;
+    modal.classList.remove("hidden");
+    document.body.classList.add("modal-open");
+    renderStep();
+  }
+  function closeQuiz() {
+    modal.classList.add("hidden");
+    document.body.classList.remove("modal-open");
+    renderToday();
+  }
+  $("#quiz-close").addEventListener("click", closeQuiz);
+
+  function renderStep() {
+    const today = dayKey();
+    const d = ensureDaily();
+    // Answered but closed the app before tapping Next: move on instead of asking again.
+    if (d.answered) { d.answered = false; d.idx++; save(); }
+    if (d.idx >= d.steps.length) { if (state.lastCompleted !== today) completeToday(); return showFinish(); }
+
+    const step = d.steps[d.idx];
+    const it = itemMap.get(step.id);
+    const qSteps = d.steps.filter((s) => s.t === "q");
+    const qNum = d.steps.slice(0, d.idx + 1).filter((s) => s.t === "q").length;
+    $("#quiz-count").textContent = step.t === "learn" ? "New word" : step.t === "retry" ? "Try again" : `Question ${qNum} of ${qSteps.length}`;
+    $("#quiz-bar").style.width = `${(d.steps.slice(0, d.idx).filter((s) => s.t === "q").length / qSteps.length) * 100}%`;
+    const body = $("#quiz-body");
+
+    if (step.t === "learn") {
+      const c = learnCard(it);
+      body.innerHTML = `
+        <div class="learn">
+          <span class="chip chip-vocab">New word</span>
+          <p class="big jp">${esc(c.jp)}</p>
+          <p class="learn-en">${esc(c.en)}</p>
+          <p class="muted">Remember it: you'll be asked in a moment.</p>
+        </div>
+        <button class="primary next">Got it</button>`;
+      body.querySelector(".next").addEventListener("click", () => { d.idx++; save(); renderStep(); });
+      return;
+    }
+
+    const opts = optionsFor(it, today + (step.t === "retry" ? "r" : ""));
+    const p = prog[it.id];
+    const status = step.t === "retry" ? "Practice (doesn't affect progress)" : !p ? "New" : `Correct on ${p.count}/${MASTER_AT} days`;
+    body.innerHTML = `
+      <div class="meta"><span class="chip chip-${it.cat}">${esc(it.label || catName(it.cat))}</span><span class="muted">${status}</span></div>
       <p class="question">${esc(it.prompt)}</p>
       ${it.big ? `<p class="big jp">${esc(it.big)}</p>` : ""}
       ${it.sub ? `<p class="muted sub">${esc(it.sub)}</p>` : ""}
       <div class="options ${it.bigOptions ? "grid2" : ""}">${opts.map((o, i) => `<button class="option jp ${it.bigOptions ? "big-opt" : ""}" data-i="${i}">${esc(o)}</button>`).join("")}</div>
       <p class="explain hidden"></p>
-      <button class="primary next hidden">${d.idx + 1 === d.ids.length ? "Finish" : "Next"}</button>`;
+      <button class="primary next hidden">${d.idx + 1 === d.steps.length ? "Finish" : "Next"}</button>`;
+    shownAt = Date.now();
 
-    const buttons = card.querySelectorAll(".option");
+    const buttons = body.querySelectorAll(".option");
     buttons.forEach((b) => b.addEventListener("click", () => {
-      const right = opts[+b.dataset.i] === it.a;
-      if (right) d.score++;
-      recordAnswer(it.id, right, today);
+      const chosen = opts[+b.dataset.i];
+      const right = chosen === it.a;
+      DB.add("attempts", {
+        item: it.id, cat: it.cat, day: today, ts: Date.now(), correct: right, chosen, answer: it.a,
+        question: describe(it), retry: step.t === "retry", ms: Date.now() - shownAt
+      });
+      if (step.t === "q") {
+        if (right) d.score++;
+        recordAnswer(it.id, right, today);
+      }
+      if (!right) {
+        if (!d.missed.includes(it.id)) d.missed.push(it.id);
+        // Ask it again a few questions later (once) so it sticks.
+        if (step.t === "q") d.steps.splice(Math.min(d.idx + 4, d.steps.length), 0, { t: "retry", id: it.id });
+      }
       buttons.forEach((x) => { x.disabled = true; if (opts[+x.dataset.i] === it.a) x.classList.add("correct"); });
       if (!right) b.classList.add("wrong");
       if (navigator.vibrate) navigator.vibrate(right ? 30 : [60, 40, 60]);
       const q = prog[it.id];
-      const note = isMastered(it.id) ? "🏆 Mastered! This one is retired."
+      const note = step.t === "retry" ? (right ? "Nice, you've got it now." : "We'll keep practicing this one.")
+        : isMastered(it.id) ? "🏆 Mastered! This one is retired."
         : right ? (q.last === today ? `Counted: ${q.count}/${MASTER_AT} days.` : "Correct, but it only counts on a day that isn't right after the last one.")
-        : "This one will come back.";
-      const ex = card.querySelector(".explain");
+        : "You'll see it again in a few questions, and on a later day.";
+      const ex = body.querySelector(".explain");
       ex.innerHTML = `${right ? "✔" : `✘ Answer: <b class="jp">${esc(it.a)}</b>.`} ${esc(it.explain || "")} <span class="muted">${note}</span>`;
       ex.classList.remove("hidden");
       d.answered = true;
       save();
-      card.querySelector(".next").classList.remove("hidden");
+      const next = body.querySelector(".next");
+      next.textContent = d.idx + 1 === d.steps.length ? "Finish" : "Next";
+      next.classList.remove("hidden");
+      next.focus();
     }));
-
-    card.querySelector(".next").addEventListener("click", () => {
-      d.idx++; d.answered = false;
-      if (d.idx >= d.ids.length) completeToday(d.score, d.ids.length);
-      save(); renderQuiz();
-    });
+    body.querySelector(".next").addEventListener("click", () => { d.answered = false; d.idx++; save(); renderStep(); });
   }
 
-  function completeToday(score, total) {
+  function showFinish() {
+    const d = state.daily;
+    $("#quiz-count").textContent = "Finished";
+    $("#quiz-bar").style.width = "100%";
+    $("#quiz-body").innerHTML = `<div class="done">
+      <p class="big-emoji">🎉</p>
+      <h2>Done for today!</h2>
+      <p>You scored <b>${d.score} / ${d.steps.filter((s) => s.t === "q").length}</b>. Streak: <b>${state.streak}</b>.</p>
+      <button class="primary wide" id="finish-close">Close</button></div>`;
+    $("#finish-close").addEventListener("click", closeQuiz);
+  }
+
+  function completeToday() {
+    const d = state.daily;
     const today = dayKey(), y = dayKey(addDays(new Date(), -1));
     state.streak = state.lastCompleted === y ? state.streak + 1 : 1;
     state.lastCompleted = today;
-    state.history[today] = { score, total };
+    state.history[today] = { score: d.score, total: d.steps.filter((s) => s.t === "q").length };
     save();
     scheduleReminders(); // cancels today's remaining nags
     maybeAutoGenerate();
@@ -252,15 +382,23 @@
     const due = new Date(); due.setHours(h, m, 0, 0);
     return new Date() >= due && state.lastCompleted !== dayKey();
   }
-  function renderBanner() {
-    const b = $("#banner");
-    b.classList.toggle("hidden", !isDueNow());
-    b.textContent = "⏰ Today's quiz is due. Finish it to stop the reminders.";
+
+  // ---------- Progress tab: mastery + insights from the database ----------
+  async function itemStats() {
+    const rows = await DB.all("attempts");
+    const by = new Map();
+    for (const r of rows) {
+      if (r.retry) continue;
+      const s = by.get(r.item) || { item: r.item, cat: r.cat, question: r.question, answer: r.answer, tries: 0, wrong: 0, ms: 0, lastWrong: null, picks: {} };
+      s.tries++; s.ms += r.ms || 0;
+      if (!r.correct) { s.wrong++; s.lastWrong = r.day; s.picks[r.chosen] = (s.picks[r.chosen] || 0) + 1; }
+      by.set(r.item, s);
+    }
+    return { rows, stats: [...by.values()] };
   }
 
-  // ---------- UI: progress ----------
-  function renderProgress() {
-    const rows = window.JP.CATEGORIES.map(({ key, name }) => {
+  async function renderProgress() {
+    $("#stats").innerHTML = window.JP.CATEGORIES.map(({ key, name }) => {
       const list = [...itemMap.values()].filter((i) => i.cat === key);
       const mastered = list.filter((i) => isMastered(i.id)).length;
       const learning = list.filter((i) => prog[i.id] && !isMastered(i.id)).length;
@@ -269,16 +407,55 @@
       return `<div class="stat"><div class="stat-head"><b>${esc(name)}</b><span class="muted">${mastered} mastered · ${learning} learning · ${total - mastered - learning} new</span></div>
         <div class="bar"><div class="m" style="width:${pm}%"></div><div class="l" style="width:${pl}%"></div></div></div>`;
     }).join("");
-    $("#stats").innerHTML = rows || "<p>No items.</p>";
+
+    const { rows, stats } = await itemStats();
+    const firstTries = rows.filter((r) => !r.retry);
+    // Accuracy by topic
+    const acc = window.JP.CATEGORIES.map(({ key, name }) => {
+      const r = firstTries.filter((x) => x.cat === key);
+      if (!r.length) return "";
+      const pct = Math.round((r.filter((x) => x.correct).length / r.length) * 100);
+      return `<li><span>${esc(name)}</span><span class="muted">${r.length} answers</span><b>${pct}%</b></li>`;
+    }).join("");
+    $("#accuracy").innerHTML = acc || `<li class="muted">Answer some questions to see your accuracy.</li>`;
+
+    // Struggling: missed at least once and not mastered, worst first.
+    const score = (s) => (s.wrong + 0.5) / (s.tries + 1);
+    const struggle = stats.filter((s) => s.wrong > 0 && !isMastered(s.item) && itemMap.has(s.item))
+      .sort((a, b) => score(b) - score(a) || b.wrong - a.wrong).slice(0, 25);
+    $("#struggle").innerHTML = struggle.length ? struggle.map((s) => {
+      const mix = Object.entries(s.picks).sort((a, b) => b[1] - a[1])[0];
+      return `<li><div><span class="jp">${esc(s.question)}</span><small>Answer: <b class="jp">${esc(s.answer)}</b>${mix ? ` · you often pick <span class="jp">${esc(mix[0])}</span>` : ""}</small></div>
+        <b class="bad">${s.wrong}✘ / ${s.tries}</b></li>`;
+    }).join("") : `<li class="muted">Nothing yet. Questions you miss will show up here.</li>`;
+
+    // Known: mastered, or answered at least twice without a mistake.
+    const known = stats.filter((s) => itemMap.has(s.item) && (isMastered(s.item) || (s.tries >= 2 && s.wrong === 0)));
+    $("#known-count").textContent = `${known.length}`;
+    $("#known").innerHTML = known.length ? known.slice(-40).reverse().map((s) =>
+      `<li><span class="jp">${esc(s.question)}</span><b class="jp good">${esc(s.answer)}</b></li>`).join("")
+      : `<li class="muted">Nothing yet. Get a question right on a few days to see it here.</li>`;
+
     const days = Object.keys(state.history).sort().slice(-14);
     $("#history").innerHTML = days.length
       ? days.reverse().map((d) => `<li><span>${d}</span><b>${state.history[d].score}/${state.history[d].total}</b></li>`).join("")
       : `<li class="muted">No quizzes finished yet.</li>`;
+    $("#db-count").textContent = `${rows.length} answers saved on this device.`;
   }
-  $("#reset-progress").addEventListener("click", () => {
-    if (!confirm("Erase all progress, streak and history? (Claude questions are kept.)")) return;
+
+  $("#export-csv").addEventListener("click", async () => {
+    const rows = await DB.all("attempts");
+    const cols = ["day", "ts", "cat", "item", "question", "answer", "chosen", "correct", "retry", "ms"];
+    const q = (v) => `"${String(v ?? "").replace(/"/g, '""')}"`;
+    const csv = "﻿" + [cols.join(","), ...rows.map((r) => cols.map((c) => q(c === "ts" ? new Date(r.ts).toISOString() : r[c])).join(","))].join("\n");
+    const a = Object.assign(document.createElement("a"), { href: URL.createObjectURL(new Blob([csv], { type: "text/csv" })), download: "japanese-quiz-results.csv" });
+    a.click(); URL.revokeObjectURL(a.href);
+  });
+  $("#reset-progress").addEventListener("click", async () => {
+    if (!confirm("Erase all progress, saved answers, streak and history? (Claude questions are kept.)")) return;
     prog = {}; state.history = {}; state.streak = 0; state.lastCompleted = null; state.daily = null;
-    save(); renderProgress(); renderQuiz();
+    await DB.clear("attempts");
+    save(); renderProgress(); renderToday();
   });
 
   // ---------- Claude: generate new questions ----------
@@ -310,7 +487,7 @@
 
 Rules:
 - Write Japanese in hiragana. Use katakana only for loanwords. Do not use kanji.
-- "vocab" questions test first-year vocabulary (nouns, verbs, い/な-adjectives, adverbs, counters, set expressions). Ask either for the meaning of a Japanese word or for the Japanese word for an English meaning. Prefer words the student has not been tested on yet (lists follow).
+- "vocab" questions test first-year vocabulary (nouns, verbs, い/な-adjectives, adverbs, counters, set expressions). Ask either for the meaning of a Japanese word or for the Japanese word for an English meaning.
 - "particle" questions show one short sentence in "japanese" with exactly one blank written as ＿, and the English meaning in "english_hint". Use は が を に で へ と も の か ね よ から まで.
 - Every question has exactly one correct answer and exactly 3 wrong answers. Each wrong answer must be clearly wrong in context: never offer a particle that would also make a natural sentence (for example, don't offer へ when に is correct for a destination, or は when が is also natural).
 - "question" is the instruction shown to the student in English, such as "What does this mean?" or "Which particle fills the blank?".
@@ -325,12 +502,19 @@ Rules:
     const client = new window.Anthropic({ apiKey, dangerouslyAllowBrowser: true });
 
     const builtInWords = window.JP.items.filter((i) => i.id.startsWith("voc:") && i.id.endsWith(":en")).map((i) => i.big);
-    const already = aiItems.map((i) => (i.big ? `${i.prompt} ${i.big}` : i.prompt)).slice(-200);
+    const already = aiItems.map(describe).slice(-200);
+    // Tell Claude what the student keeps getting wrong so it can practice those in new ways.
+    const { stats } = await itemStats();
+    const weak = stats.filter((s) => s.wrong > 0 && !isMastered(s.item)).sort((a, b) => b.wrong / b.tries - a.wrong / a.tries)
+      .slice(0, 15).map((s) => `${s.question} → ${s.answer}`);
     const nVocab = Math.ceil(n / 2), nParticle = n - nVocab;
     const user = `Write ${nVocab} new "vocab" questions and ${nParticle} new "particle" questions.
 
-Words already covered by the built-in deck (test different words):
+Words already covered by the built-in deck (mostly test different words):
 ${builtInWords.join("、")}
+
+The student keeps getting these wrong. Include a few questions that practice the same words or particles in a new way:
+${weak.length ? weak.join("\n") : "(nothing yet)"}
 
 Questions you already wrote (do not repeat them):
 ${already.length ? already.join("\n") : "(none yet)"}`;
@@ -402,7 +586,6 @@ ${already.length ? already.join("\n") : "(none yet)"}`;
   }
   function setGenStatus(s) { state.genStatus = s; save(); $("#gen-status").textContent = s; }
 
-  // Keep a supply of unseen Claude questions without spending tokens on every launch.
   function maybeAutoGenerate() {
     if (!state.autoGenerate || !localStorage.getItem(K.key) || !navigator.onLine) return;
     if (unseenAiCount() >= 10) return;
@@ -429,7 +612,7 @@ ${already.length ? already.join("\n") : "(none yet)"}`;
   $("#clear-ai").addEventListener("click", () => {
     if (!confirm("Delete all questions Claude wrote (and their progress)?")) return;
     aiItems.forEach((i) => delete prog[i.id]);
-    aiItems = []; save(); rebuildItems(); renderClaude(); renderQuiz();
+    aiItems = []; save(); rebuildItems(); renderClaude(); renderToday();
   });
 
   // ---------- reminders ----------
@@ -538,9 +721,8 @@ ${already.length ? already.join("\n") : "(none yet)"}`;
     if (el.type === "checkbox") el.checked = state[k]; else el.value = state[k];
     el.addEventListener("change", () => {
       state[k] = el.type === "checkbox" ? el.checked : (el.type === "number" || k === "nagInterval" || k === "factsPerDay") ? Number(el.value) : el.value;
-      // Changing the size of today's quiz rebuilds it if you haven't started yet.
       if ((k === "perDay" || k === "factsPerDay") && state.daily && state.daily.idx === 0 && !state.daily.answered) state.daily = null;
-      save(); scheduleReminders(); renderQuiz();
+      save(); scheduleReminders(); renderToday();
     });
   }
   $("#enable-btn").addEventListener("click", async () => {
@@ -565,16 +747,43 @@ ${already.length ? already.join("\n") : "(none yet)"}`;
   $("#install-btn").addEventListener("click", async () => { if (!deferredInstall) return; deferredInstall.prompt(); deferredInstall = null; $("#install-btn").classList.add("hidden"); });
   if (isNative || matchMedia("(display-mode: standalone)").matches) $("#install-card").classList.add("hidden");
 
+  // ---------- automatic updates ----------
+  // Each deploy writes a new version.json. When it changes, reload to pick up the new files
+  // (the service worker always fetches fresh files when online). Never reload in the middle of a quiz.
+  async function checkForUpdate() {
+    try {
+      const res = await fetch("version.json", { cache: "no-store" });
+      if (!res.ok) return;
+      const { version } = await res.json();
+      $("#app-version").textContent = `Version ${version}`;
+      if (!state.appVersion) { state.appVersion = version; save(); return; }
+      if (version !== state.appVersion) {
+        if (!modal.classList.contains("hidden")) return; // wait until the quiz is closed
+        state.appVersion = version; save();
+        const reg = await navigator.serviceWorker?.getRegistration();
+        if (reg) await reg.update().catch(() => {});
+        location.reload();
+      }
+    } catch { /* offline */ }
+  }
+
   // ---------- boot ----------
   if (!isNative && "serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(console.error);
-  if (isNative) LocalNotifications.addListener("localNotificationActionPerformed", () => { showView("quiz"); renderQuiz(); });
-  if (new URLSearchParams(location.search).has("quiz")) showView("quiz");
-  document.addEventListener("visibilitychange", () => { if (!document.hidden) { renderQuiz(); scheduleReminders(); } });
+  if (isNative) LocalNotifications.addListener("localNotificationActionPerformed", () => { showView("quiz"); openQuiz(); });
+  document.addEventListener("visibilitychange", () => {
+    if (document.hidden) return;
+    checkForUpdate();
+    if (state.daily && state.daily.date !== dayKey() && !modal.classList.contains("hidden")) closeQuiz(); // new day
+    renderToday(); scheduleReminders();
+  });
 
   rebuildItems();
   save();
-  renderQuiz();
+  renderToday();
   renderClaude();
   scheduleReminders();
   maybeAutoGenerate();
+  checkForUpdate();
+  // The quiz pops up by itself until today's is done.
+  if (state.lastCompleted !== dayKey()) openQuiz();
 })();
