@@ -1,18 +1,45 @@
-# Daily Quiz
+# Daily Japanese Quiz (毎日クイズ)
 
-A small quiz website that you can install on your phone as an app. Every day it gives you a new short quiz, sends you a reminder at the time you choose, and keeps sending reminders until you finish it.
+A daily multiple-choice quiz for first-year Japanese. It works as a website, installs on your phone as an app, and keeps sending reminders until you've done the day's quiz.
 
-| Quiz | Reminder settings |
+| Question | After answering | Progress |
+|---|---|---|
+| ![Quiz](docs/screenshot-quiz.png) | ![Answer](docs/screenshot-answer.png) | ![Progress](docs/screenshot-progress.png) |
+
+## What's in the quiz
+
+| Topic | What's covered |
 |---|---|
-| ![Quiz](docs/screenshot-quiz.png) | ![Settings](docs/screenshot-settings.png) |
+| **Hiragana** | Every character on your chart: the 46 basic ones, ゛/゜ (が…ぽ), and combinations (きゃ…ぴょ). Questions go both ways (read the kana, or pick the kana), and wrong answers are look-alikes (ぬ/め, ね/れ/わ, は/ほ, ば/ぱ…). Romanization follows the chart (si, ti, tu, hu, zi, di, du). |
+| **Numbers** | 1–30, 100–2,500 in hundreds, and 3,000–10,000 in thousands. Wrong answers include the usual mistakes (さんひゃく instead of さんびゃく, はちせん instead of はっせん). |
+| **Vocabulary** | 161 first-year words (people, family, school, places, food, time, days of the week, verbs, adjectives, greetings, question words), both directions. |
+| **Particles** | 30 fill-in-the-blank sentences (は が を に で へ と も の か ね よ から まで) with a short explanation. |
+| **From Claude** | New vocabulary and particle questions that Claude writes for you, so you don't run out (see below). |
+| **Fun facts** | Things a first-year student should know, like the school year starting in April. **At most 2–3 a day** (you choose 0–3). |
 
-## What it does
+### How questions come back
 
-- **A new quiz every day.** It picks questions from your question bank. The quiz stays the same all day and changes the next day.
-- **Reminders that keep coming.** You get a reminder at your chosen time. If "keep nagging" is on, more reminders follow every 15, 30, 60 or 120 minutes until you finish. Finishing the quiz cancels the rest of that day's reminders.
-- **Streak counter** 🔥 that resets if you miss a day.
-- **Your own questions.** You can add, delete, import and export questions (JSON) in the *Questions* tab. The starter questions are in `www/questions.js`.
-- Works offline, and has a dark mode.
+A question is **mastered** only after you answer it correctly on **3 days that aren't back-to-back**.
+
+- Got it wrong? It comes back on a later day.
+- Got it right? It doesn't come back the next day, because a correct answer on the day right after wouldn't count. It comes back the day after that.
+- Each day starts with questions that are due for review (the ones you missed most recently first). It always saves some room for new questions, so you keep learning new material.
+- "Read あ" and "Which is あ?" are never asked on the same day, so one can't give away the other.
+
+The **Progress** tab shows mastered, learning and new counts for each topic.
+
+## Claude questions
+
+In **Settings → Claude questions**, paste a Claude API key. You can get one at platform.claude.com under Settings → API keys. The key is stored only on your phone.
+
+- **Generate 20 questions now** asks Claude for 10 vocabulary and 10 particle questions. It sends Claude the words you've already been tested on, so you get new ones.
+- With **Automatically get more** turned on, the app asks for more when fewer than 10 unseen Claude questions are left. It asks at most once every 6 hours.
+- The default model is **Claude Opus 5.5**. You can switch to Sonnet 5.5 or Haiku 5.5 to make it cheaper. With Opus or Sonnet, if Claude ever declines a request, the API automatically retries it on a fallback model.
+- Each batch costs a few cents on Opus and much less on Haiku. Claude questions show up under their own "From Claude" label.
+
+Anyone holding your phone with the app unlocked could read the key from the app's storage. It's fine for a personal app, but don't publish a build with your key inside it.
+
+The quiz works fully without a key; you just won't get the extra Claude questions.
 
 ## Three ways to put it on your phone
 
@@ -87,8 +114,9 @@ Reminders that reliably arrive while a PWA is closed (mainly on iPhone) need a p
 www/                  the website (also what goes inside the native app)
   index.html          page layout
   styles.css          styles (light and dark)
-  app.js              quiz logic, streaks, and reminder scheduling (native + web)
-  questions.js        starter question bank
+  app.js              daily picker, mastery tracking, Claude generation, reminders
+  japanese.js         hiragana, numbers, vocabulary, particles and fun facts
+  vendor/anthropic-sdk.js   Claude SDK bundled for the browser (rebuild: npm run build:sdk)
   sw.js               service worker: offline use, background reminder, push, notification taps
   manifest.webmanifest, icon*.png/svg   install info and app icons
 capacitor.config.json native app settings (app id, name)
@@ -96,3 +124,5 @@ package.json          Capacitor packages and scripts
 ```
 
 To change the app's id or name before publishing, edit `capacitor.config.json` (for example, change `appId` to `com.yourname.dailyquiz`).
+
+To add or change built-in content, edit the lists in `www/japanese.js`.

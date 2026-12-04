@@ -1,7 +1,7 @@
 {
-  "name": "Daily Quiz",
+  "name": "Daily Japanese Quiz",
   "short_name": "Daily Quiz",
-  "description": "A short quiz every day, with reminders until you do it.",
+  "description": "A daily first-year Japanese quiz with reminders until you do it.",
   "start_url": "./?quiz=1",
   "scope": "./",
   "display": "standalone",

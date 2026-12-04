@@ -1,6 +1,6 @@
 // Service worker: offline caching + background daily reminder (where the browser allows it).
-const CACHE = "daily-quiz-v1";
-const ASSETS = ["./", "index.html", "styles.css", "app.js", "questions.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
+const CACHE = "daily-quiz-v2";
+const ASSETS = ["./", "index.html", "styles.css", "app.js", "japanese.js", "vendor/anthropic-sdk.js", "manifest.webmanifest", "icon.svg", "icon-192.png", "icon-512.png"];
 
 self.addEventListener("install", (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(ASSETS)).then(() => self.skipWaiting()));
@@ -15,7 +15,7 @@ self.addEventListener("activate", (e) => {
 });
 
 self.addEventListener("fetch", (e) => {
-  if (e.request.method !== "GET") return;
+  if (e.request.method !== "GET" || new URL(e.request.url).origin !== self.location.origin) return;
   e.respondWith(
     fetch(e.request)
       .then((res) => {
@@ -57,7 +57,7 @@ async function maybeRemind() {
   const due = new Date(now); due.setHours(h, m, 0, 0);
   if (now < due) return;
   if (state.lastCompleted === todayKey()) return;
-  await self.registration.showNotification("🧠 Your daily quiz is waiting", {
+  await self.registration.showNotification("🧠 今日のクイズ: your daily Japanese quiz", {
     body: "Keep your streak alive — it only takes a minute.",
     tag: "daily-quiz",
     renotify: true,
@@ -78,7 +78,7 @@ self.addEventListener("push", (e) => {
   let data = {};
   try { data = e.data ? e.data.json() : {}; } catch { /* plain text push */ }
   e.waitUntil(
-    self.registration.showNotification(data.title || "🧠 Your daily quiz is waiting", {
+    self.registration.showNotification(data.title || "🧠 今日のクイズ: your daily Japanese quiz", {
       body: data.body || "Tap to take today's quiz.",
       tag: "daily-quiz",
       renotify: true,

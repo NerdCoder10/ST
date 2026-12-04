@@ -6,7 +6,7 @@
   <meta name="theme-color" content="#4f46e5">
   <meta name="apple-mobile-web-app-capable" content="yes">
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
-  <title>Daily Quiz</title>
+  <title>Daily Japanese Quiz</title>
   <link rel="manifest" href="manifest.webmanifest">
   <link rel="icon" href="icon.svg" type="image/svg+xml">
   <link rel="apple-touch-icon" href="icon-192.png">
@@ -14,14 +14,14 @@
 </head>
 <body>
   <header class="top">
-    <h1>Daily Quiz</h1>
+    <h1>毎日クイズ <small>Daily Japanese</small></h1>
     <div class="streak" id="streak" title="Day streak">🔥 0</div>
   </header>
 
-  <nav class="tabs" role="tablist">
+  <nav class="tabs">
     <button class="tab active" data-view="quiz">Today</button>
-    <button class="tab" data-view="questions">Questions</button>
-    <button class="tab" data-view="settings">Reminders</button>
+    <button class="tab" data-view="progress">Progress</button>
+    <button class="tab" data-view="settings">Settings</button>
   </nav>
 
   <main>
@@ -31,44 +31,66 @@
       <div id="quiz-card" class="card"></div>
     </section>
 
-    <!-- QUESTION BANK -->
-    <section id="view-questions" class="view">
+    <!-- PROGRESS -->
+    <section id="view-progress" class="view">
       <div class="card">
-        <h2>Add a question</h2>
-        <form id="add-form">
-          <label>Question
-            <input name="q" required maxlength="300" placeholder="What is the capital of France?">
-          </label>
-          <label>Correct answer
-            <input name="a" required maxlength="120" placeholder="Paris">
-          </label>
-          <label>Wrong answers <small>(comma separated, at least 1)</small>
-            <input name="w" required maxlength="400" placeholder="London, Berlin, Madrid">
-          </label>
-          <button class="primary" type="submit">Add question</button>
-        </form>
+        <h2>Progress</h2>
+        <p class="muted">A question is <b>mastered</b> after you get it right on 3 days that aren't back-to-back. Until then it keeps coming back.</p>
+        <div id="stats"></div>
+        <p class="legend"><span class="sw m"></span>mastered <span class="sw l"></span>learning</p>
       </div>
       <div class="card">
-        <h2>Your questions <span id="q-count" class="muted"></span></h2>
-        <ul id="q-list" class="q-list"></ul>
-        <div class="row">
-          <button id="export-btn">Export</button>
-          <label class="button">Import<input id="import-file" type="file" accept="application/json" hidden></label>
-          <button id="reset-btn" class="danger">Reset to defaults</button>
-        </div>
+        <h2>Recent days</h2>
+        <ul id="history" class="history"></ul>
+        <button id="reset-progress" class="danger">Reset progress</button>
       </div>
     </section>
 
     <!-- SETTINGS -->
     <section id="view-settings" class="view">
       <div class="card">
-        <h2>Daily reminder</h2>
+        <h2>Daily quiz</h2>
+        <label>Questions per day
+          <input type="number" id="per-day" min="3" max="40" value="10">
+        </label>
+        <label>Fun facts per day (max 3)
+          <select id="facts-per-day">
+            <option value="0">0</option><option value="1">1</option><option value="2">2</option><option value="3">3</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="card">
+        <h2>Claude questions</h2>
+        <p class="muted">Claude writes new vocabulary and particle questions so you don't run out. You need a Claude API key from <b>platform.claude.com</b> (Settings → API keys). It's saved only on this device.</p>
+        <label>Claude API key
+          <input type="password" id="api-key" autocomplete="off" spellcheck="false" placeholder="sk-ant-…">
+        </label>
+        <div class="row">
+          <button id="save-key" class="primary">Save key</button>
+          <button id="forget-key">Remove key</button>
+        </div>
+        <label>Model
+          <select id="model">
+            <option value="claude-opus-5-5">Claude Opus 5.5 (best quality)</option>
+            <option value="claude-sonnet-5-5">Claude Sonnet 5.5 (cheaper)</option>
+            <option value="claude-haiku-5-5">Claude Haiku 5.5 (cheapest)</option>
+          </select>
+        </label>
+        <label class="check"><input type="checkbox" id="auto-gen" checked> Automatically get more when fewer than 10 new ones are left</label>
+        <div class="row">
+          <button id="gen-btn" class="primary">Generate 20 questions now</button>
+          <button id="clear-ai" class="danger">Delete Claude questions</button>
+        </div>
+        <p id="ai-count" class="muted"></p>
+        <p id="gen-status" class="muted"></p>
+      </div>
+
+      <div class="card">
+        <h2>Reminders</h2>
         <p id="platform-note" class="muted"></p>
         <label>Reminder time
           <input type="time" id="remind-time" value="09:00">
-        </label>
-        <label>Questions per day
-          <input type="number" id="per-day" min="1" max="20" value="5">
         </label>
         <label class="check">
           <input type="checkbox" id="nag" checked>
@@ -89,9 +111,10 @@
         <button id="test-btn">Send a test notification</button>
         <p id="perm-status" class="muted"></p>
       </div>
+
       <div class="card" id="install-card">
         <h2>Install on your phone</h2>
-        <p class="muted" id="install-help">
+        <p class="muted">
           Android (Chrome): menu ⋮ → <b>Install app</b>.<br>
           iPhone (Safari, iOS 16.4+): Share → <b>Add to Home Screen</b>, then open it from the home screen and enable notifications.<br>
           For the most reliable reminders, build the native app (see README).
@@ -101,7 +124,8 @@
     </section>
   </main>
 
-  <script src="questions.js"></script>
+  <script src="vendor/anthropic-sdk.js"></script>
+  <script src="japanese.js"></script>
   <script src="app.js"></script>
 </body>
 </html>
