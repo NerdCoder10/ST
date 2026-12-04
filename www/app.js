@@ -486,8 +486,9 @@
   const GEN_SYSTEM = `You write multiple-choice quiz questions for a first-year university student of Japanese (Genki I / JLPT N5 level).
 
 Rules:
-- Write Japanese in hiragana. Use katakana only for loanwords. Do not use kanji.
-- "vocab" questions test first-year vocabulary (nouns, verbs, い/な-adjectives, adverbs, counters, set expressions). Ask either for the meaning of a Japanese word or for the Japanese word for an English meaning.
+- "vocab" questions are in romaji and English only (no kana, no kanji). Ask either for the English meaning of a romaji word, or for the romaji word for an English meaning. Test first-year vocabulary (nouns, verbs, い/な-adjectives, adverbs, counters, set expressions).
+- Spell romaji the way the student's hiragana chart does: si, ti, tu, hu, zi, di, du for し ち つ ふ じ ぢ づ, but sha shu sho, cha chu cho, ja ju jo for combinations. Write long vowels as they are spelled in kana (ou, ei, oo, uu), double the consonant for small っ (gakkou), and write ん before a vowel or y as n'. Examples: susi, tukue, hurui, sensei, gakkou, kin'youbi, ohayou gozaimasu.
+- "particle" questions are written in hiragana (katakana only for loanwords, no kanji).
 - "particle" questions show one short sentence in "japanese" with exactly one blank written as ＿, and the English meaning in "english_hint". Use は が を に で へ と も の か ね よ から まで.
 - Every question has exactly one correct answer and exactly 3 wrong answers. Each wrong answer must be clearly wrong in context: never offer a particle that would also make a natural sentence (for example, don't offer へ when に is correct for a destination, or は when が is also natural).
 - "question" is the instruction shown to the student in English, such as "What does this mean?" or "Which particle fills the blank?".
@@ -510,7 +511,7 @@ Rules:
     const nVocab = Math.ceil(n / 2), nParticle = n - nVocab;
     const user = `Write ${nVocab} new "vocab" questions and ${nParticle} new "particle" questions.
 
-Words already covered by the built-in deck (mostly test different words):
+Words already covered by the built-in deck, in romaji (mostly test different words):
 ${builtInWords.join("、")}
 
 The student keeps getting these wrong. Include a few questions that practice the same words or particles in a new way:

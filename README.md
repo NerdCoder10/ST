@@ -34,9 +34,9 @@ Run `npm run deploy` to publish. It stamps a new `www/version.json` and pushes t
 
 | Topic | What's covered |
 |---|---|
-| **Hiragana** | Every character on your chart: the 46 basic ones, ゛/゜ (が…ぽ), and combinations (きゃ…ぴょ). Questions go both ways (read the kana, or pick the kana), and wrong answers are look-alikes (ぬ/め, ね/れ/わ, は/ほ, ば/ぱ…). Romanization follows the chart (si, ti, tu, hu, zi, di, du). |
+| **Hiragana** | Every character on your chart: the 46 basic ones, ゛/゜ (が…ぽ), and combinations (きゃ…ぴょ). Each question shows one character and asks for its romaji; wrong answers are romaji of look-alike characters (ぬ/め, ね/れ/わ, は/ほ, ば/ぱ…). |
 | **Numbers** | 1–30, 100–2,500 in hundreds, and 3,000–10,000 in thousands. Wrong answers include the usual mistakes (さんひゃく instead of さんびゃく, はちせん instead of はっせん). |
-| **Vocabulary** | 161 first-year words (people, family, school, places, food, time, days of the week, verbs, adjectives, greetings, question words), both directions. |
+| **Vocabulary** | 161 first-year words (people, family, school, places, food, time, days of the week, verbs, adjectives, greetings, question words) in **romaji ↔ English**, both directions. Romaji is spelled like your hiragana chart (si, ti, tu, hu, zi; sha, cha, ja): *susi*, *gakkou*, *kin'youbi*. |
 | **Particles** | 30 fill-in-the-blank sentences (は が を に で へ と も の か ね よ から まで) with a short explanation. |
 | **From Claude** | New vocabulary and particle questions that Claude writes for you, so you don't run out (see below). |
 | **Fun facts** | Things a first-year student should know, like the school year starting in April. **At most 2–3 a day** (you choose 0–3). |
@@ -48,7 +48,7 @@ A question is **mastered** only after you answer it correctly on **3 days that a
 - Got it wrong? It comes back on a later day.
 - Got it right? It doesn't come back the next day, because a correct answer on the day right after wouldn't count. It comes back the day after that.
 - Each day starts with questions that are due for review (the ones you missed most recently first). It always saves some room for new questions, so you keep learning new material.
-- "Read あ" and "Which is あ?" are never asked on the same day, so one can't give away the other.
+- The two directions of a word ("What does *neko* mean?" and "How do you say *cat*?") are never asked on the same day, so one can't give away the other.
 
 The **Progress** tab shows mastered, learning and new counts for each topic.
 

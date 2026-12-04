@@ -54,6 +54,29 @@
   };
   const allKana = [...KANA.basic, ...KANA.dakuten, ...KANA.combo];
   const romajiOf = Object.fromEntries(allKana);
+  // Kana word → romaji, using the chart's spellings. っ doubles the next consonant, ー lengthens a vowel,
+  // ん before a vowel or y is written n'. Kanji in brackets is dropped; （な） becomes (na).
+  function toRomaji(word) {
+    let s = word.replace(/（な）/g, " (na)").replace(/（[^）]*）/g, "").replace(/／/g, " / ")
+      .replace(/(.)ございます/g, "$1 ございます").replace(/^よろしく/, "よろしく ").replace(/さまでした$/, "さま でした")
+      .replace(/こんにちは/g, "こんにちわ").replace(/こんばんは/g, "こんばんわ") // は read as "wa" in greetings
+      .replace(/[\u30A1-\u30F6]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0x60)); // katakana → hiragana
+    let out = "";
+    for (let i = 0; i < s.length; i++) {
+      const two = s.slice(i, i + 2), c = s[i];
+      if (c === "っ") {
+        const next = romajiOf[s.slice(i + 1, i + 3)] || romajiOf[s[i + 1]] || "";
+        out += next.startsWith("ch") ? "t" : next[0] || "";
+      } else if (c === "ー") out += out.slice(-1);
+      else if (c === "ん") out += /^[aiueoy]/.test(romajiOf[s.slice(i + 1, i + 3)] || romajiOf[s[i + 1]] || "") ? "n'" : "n";
+      else if (two.length === 2 && romajiOf[two]) { out += romajiOf[two]; i++; }
+      else if (romajiOf[c]) out += romajiOf[c];
+      else if ("ぁぃぅぇぉ".includes(c)) out += "aiueo"["ぁぃぅぇぉ".indexOf(c)]; // small vowels in loanwords
+      else out += c;
+    }
+    return out;
+  }
+
   const DAKU_SWAP = { "ば":"ぱは","ぱ":"ばは","び":"ぴひ","ぴ":"びひ","ぶ":"ぷふ","ぷ":"ぶふ","べ":"ぺへ","ぺ":"べへ","ぼ":"ぽほ","ぽ":"ぼほ",
     "じ":"ぢし","ぢ":"じち","ず":"づす","づ":"ずつ","が":"かざ","ぎ":"きじ","ぐ":"くず","げ":"けぜ","ご":"こぞ","ざ":"さが","ぜ":"せげ","ぞ":"そご","だ":"たざ","で":"てぜ","ど":"とぞ" };
 
@@ -80,11 +103,6 @@
         id: `kana:${k}:read`, cat: "hiragana", label, order: items.length,
         prompt: "How do you read this hiragana?", big: k,
         a: r, w: [...looks.map((x) => romajiOf[x]), ...sameGroup.map((x) => romajiOf[x])]
-      });
-      add({
-        id: `kana:${k}:write`, cat: "hiragana", label, order: items.length,
-        prompt: `Which hiragana is “${r}”?`,
-        a: k, w: [...looks, ...sameGroup], bigOptions: true
       });
     }
   }
@@ -302,10 +320,14 @@
 どれ|which one|questions
 `.trim().split("\n").map((l) => l.split("|"));
 
+  // Vocabulary is quizzed in romaji (spelled like the hiragana chart: si, ti, tu, hu, zi; sha, cha, ja).
+  // Ids still use the kana so progress is kept.
+  const rom = (jp) => toRomaji(jp);
   VOCAB.forEach(([jp, en, group], i) => {
     const same = VOCAB.filter((v) => v[2] === group && v[0] !== jp);
-    add({ id: `voc:${jp}:en`, cat: "vocab", order: i, learn: { jp, en }, prompt: "What does this mean?", big: jp, a: en, w: same.map((v) => v[1]) });
-    add({ id: `voc:${jp}:jp`, cat: "vocab", order: i, learn: { jp, en }, prompt: `How do you say “${en}” in Japanese?`, a: jp, w: same.map((v) => v[0]) });
+    const r = rom(jp);
+    add({ id: `voc:${jp}:en`, cat: "vocab", order: i, learn: { jp: r, en }, prompt: "What does this mean?", big: r, a: en, w: same.map((v) => v[1]) });
+    add({ id: `voc:${jp}:jp`, cat: "vocab", order: i, learn: { jp: r, en }, prompt: `How do you say “${en}” in Japanese?`, a: r, w: same.map((v) => rom(v[0])) });
   });
 
   // ---------------------------------------------------------------- PARTICLES
@@ -386,6 +408,7 @@
       { key: "ai", name: "From Claude" },
       { key: "facts", name: "Fun facts" }
     ],
-    _reading: reading
+    _reading: reading,
+    toRomaji
   };
 })();

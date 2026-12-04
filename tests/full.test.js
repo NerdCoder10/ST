@@ -23,11 +23,18 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
       const nums = items.filter((i) => i.id.endsWith(':say')).map((i) => i.id.split(':')[1] * 1);
       const R = window.JP._reading;
       const spot = { 300: R(300), 600: R(600), 800: R(800), 3000: R(3000), 8000: R(8000), 10000: R(10000), 1400: R(1400), 2700: undefined, 17: R(17), 24: R(24) };
-      return { bad, counts, kana, nums, spot, ids: items.length, uniq: new Set(items.map((i) => i.id)).size };
+      const kanaRe = /[\u3040-\u30ff]/;
+      const vocabKana = items.filter((i) => i.cat === 'vocab' && (kanaRe.test(i.big || '') || kanaRe.test(i.a) || i.w.some((x) => kanaRe.test(x)))).length;
+      const kanaOk = items.filter((i) => i.cat === 'hiragana').every((i) => [...i.big].length <= 2 && kanaRe.test(i.big) && /^[a-z]+$/.test(i.a) && i.w.every((x) => /^[a-z]+$/.test(x)));
+      const romaji = ['すし', 'がっこう', 'きんようび', 'コーヒー', 'ちち', 'ふるい', 'じしょ', 'こんにちは'].map(window.JP.toRomaji).join(' ');
+      return { bad, counts, kana, nums, spot, ids: items.length, uniq: new Set(items.map((i) => i.id)).size, vocabKana, kanaOk, romaji };
     });
     ok(r.bad.length === 0, `every question has at least 3 different wrong answers (${r.ids} questions)`);
     ok(r.ids === r.uniq, 'all question ids unique');
-    ok(r.kana === 104, `all 104 hiragana from the chart included (found ${r.kana})`);
+    ok(r.kana === 104 && r.counts.hiragana === 104, `all 104 hiragana from the chart, one question each (found ${r.counts.hiragana})`);
+    ok(r.kanaOk, 'hiragana questions show only the character and ask for its romaji');
+    ok(r.vocabKana === 0, 'vocabulary questions are romaji ↔ English only (no kana)');
+    ok(r.romaji === "susi gakkou kin'youbi koohii titi hurui zisho konnitiwa", `romaji follows the chart's spelling (${r.romaji})`);
     const want = [...Array(30).keys()].map((i) => i + 1).concat([...Array(25).keys()].map((i) => (i + 1) * 100), [3000, 4000, 5000, 6000, 7000, 8000, 9000, 10000]);
     ok(JSON.stringify(r.nums) === JSON.stringify(want), 'numbers are exactly 1–30, 100–2500 by 100, 3000–10000 by 1000');
     const s = r.spot;
@@ -284,6 +291,7 @@ const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!
     await p.goto(BASE);
     await p.screenshot({ path: `/tmp/${scheme}-quiz.png` });
     if (scheme === 'light') { await p.click('.next'); await p.screenshot({ path: '/tmp/light-quiz2.png' }); }
+    if (scheme === 'light') { for (let g = 0; g < 60; g++) { const t = await p.textContent('#quiz-body'); if (/Hiragana/.test(t) && await p.locator('.option').count()) break; if (await p.locator('.option').count()) await p.locator('.option').first().click(); await p.click('.next'); } await p.screenshot({ path: '/tmp/light-kana.png' }); }
     await ctx.close();
   }
 
