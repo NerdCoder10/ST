@@ -95,7 +95,11 @@ After you edit anything in `www/`, run `npx cap sync` and build again.
 
 ### Option 2/3: Use it as a website or PWA
 
-**Hosting on GitHub Pages (free):** on GitHub, open the repository's **Settings → Pages**. Under **Build and deployment**, set **Source** to *Deploy from a branch*, choose this branch and the **/ (root)** folder, then press **Save**. After a minute or two the app is live at `https://nerdcoder10.github.io/ST/`. Every push to that branch updates it.
+**Live site:** https://nerdcoder10.github.io/ST/ is served by GitHub Pages from the `gh-pages` branch. To publish changes, push them to that branch:
+
+```bash
+git push origin HEAD:gh-pages
+```
 
 
 Put the `www/` folder on any HTTPS host, for example GitHub Pages, Netlify or Cloudflare Pages. To try it on your computer:
@@ -134,6 +138,6 @@ To change the app's id or name before publishing, edit `capacitor.config.json` (
 npm test
 ```
 
-This checks the content, simulates 30 days of quizzes against the mastery rule, and tests offline mode, installability, reminders, and Claude generation with a mocked API.
+To test the live site instead: `BASE=https://nerdcoder10.github.io/ST/www/ node tests/full.test.js`. This checks the content, simulates 30 days of quizzes against the mastery rule, and tests offline mode, installability, reminders, and Claude generation with a mocked API.
 
 To add or change built-in content, edit the lists in `www/japanese.js`.

@@ -1,6 +1,6 @@
 const { chromium } = require('playwright');
 // Run: npm test (serves the repo on :8080 and drives the app in headless Chromium).
-const BASE = 'http://localhost:8080/www/';
+const BASE = process.env.BASE || 'http://localhost:8080/www/';
 let fails = 0;
 const ok = (cond, msg) => { console.log((cond ? 'PASS ' : 'FAIL ') + msg); if (!cond) fails++; };
 
