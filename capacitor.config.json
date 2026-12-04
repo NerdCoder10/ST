@@ -1,0 +1,10 @@
+{
+  "appId": "com.dailyquiz.app",
+  "appName": "Daily Quiz",
+  "webDir": "www",
+  "plugins": {
+    "LocalNotifications": {
+      "iconColor": "#4f46e5"
+    }
+  }
+}

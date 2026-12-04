@@ -1,0 +1,107 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#4f46e5">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <title>Daily Quiz</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icon-192.png">
+  <link rel="stylesheet" href="styles.css">
+</head>
+<body>
+  <header class="top">
+    <h1>Daily Quiz</h1>
+    <div class="streak" id="streak" title="Day streak">🔥 0</div>
+  </header>
+
+  <nav class="tabs" role="tablist">
+    <button class="tab active" data-view="quiz">Today</button>
+    <button class="tab" data-view="questions">Questions</button>
+    <button class="tab" data-view="settings">Reminders</button>
+  </nav>
+
+  <main>
+    <!-- TODAY -->
+    <section id="view-quiz" class="view active">
+      <div id="banner" class="banner hidden"></div>
+      <div id="quiz-card" class="card"></div>
+    </section>
+
+    <!-- QUESTION BANK -->
+    <section id="view-questions" class="view">
+      <div class="card">
+        <h2>Add a question</h2>
+        <form id="add-form">
+          <label>Question
+            <input name="q" required maxlength="300" placeholder="What is the capital of France?">
+          </label>
+          <label>Correct answer
+            <input name="a" required maxlength="120" placeholder="Paris">
+          </label>
+          <label>Wrong answers <small>(comma separated, at least 1)</small>
+            <input name="w" required maxlength="400" placeholder="London, Berlin, Madrid">
+          </label>
+          <button class="primary" type="submit">Add question</button>
+        </form>
+      </div>
+      <div class="card">
+        <h2>Your questions <span id="q-count" class="muted"></span></h2>
+        <ul id="q-list" class="q-list"></ul>
+        <div class="row">
+          <button id="export-btn">Export</button>
+          <label class="button">Import<input id="import-file" type="file" accept="application/json" hidden></label>
+          <button id="reset-btn" class="danger">Reset to defaults</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section id="view-settings" class="view">
+      <div class="card">
+        <h2>Daily reminder</h2>
+        <p id="platform-note" class="muted"></p>
+        <label>Reminder time
+          <input type="time" id="remind-time" value="09:00">
+        </label>
+        <label>Questions per day
+          <input type="number" id="per-day" min="1" max="20" value="5">
+        </label>
+        <label class="check">
+          <input type="checkbox" id="nag" checked>
+          Keep nagging until I finish the quiz
+        </label>
+        <label>Nag every
+          <select id="nag-interval">
+            <option value="15">15 minutes</option>
+            <option value="30" selected>30 minutes</option>
+            <option value="60">1 hour</option>
+            <option value="120">2 hours</option>
+          </select>
+        </label>
+        <label>Max nags per day
+          <input type="number" id="nag-count" min="1" max="8" value="6">
+        </label>
+        <button class="primary" id="enable-btn">Enable notifications</button>
+        <button id="test-btn">Send a test notification</button>
+        <p id="perm-status" class="muted"></p>
+      </div>
+      <div class="card" id="install-card">
+        <h2>Install on your phone</h2>
+        <p class="muted" id="install-help">
+          Android (Chrome): menu ⋮ → <b>Install app</b>.<br>
+          iPhone (Safari, iOS 16.4+): Share → <b>Add to Home Screen</b>, then open it from the home screen and enable notifications.<br>
+          For the most reliable reminders, build the native app (see README).
+        </p>
+        <button id="install-btn" class="primary hidden">Install app</button>
+      </div>
+    </section>
+  </main>
+
+  <script src="questions.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
